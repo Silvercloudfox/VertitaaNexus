@@ -1,44 +1,70 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>My Website</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vertitaa Nexus — Field Archive</title>
   <link rel="stylesheet" href="style.css">
-  <script src="script.js"></script>
 </head>
 <body>
-  <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-    <div class="container-fluid">
-      <a class="navbar-brand" href="#">My Website</a>
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation">
-        <span class="navbar-toggler-icon"></span>
-      </button>
-      <div class="collapse navbar-collapse" id="navbarNav">
-        <ul class="navbar-nav">
-          <li class="nav-item">
-            <a class="nav-link active" aria-current="page" href="#">Home</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#">About</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#">History</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#">Contact</a>
-          </li>
-          <li class="nav-item">
-            <a class="nav-link" href="#">Hobbies</a>
-          </li>
-        </ul>
-      </div>
+  <header class="site-nav">
+    <div class="wrap nav-inner">
+      <a class="brand" href="index.html">VERTITAA NEXUS</a>
+      <nav aria-label="Primary">
+        <a class="active" href="index.html">Home</a>
+        <a href="cladogenesis.html">Cladogenesis</a>
+        <a href="#dispatches">Dispatches</a>
+        <a href="#archive">Archive</a>
+      </nav>
     </div>
-  </nav>
+  </header>
 
-  <div class="container">
-    <h1>Welcome to My Website!</h1>
-    <p>This is a sample website created with HTML, CSS, and JavaScript.</p>
-  </div>
+  <main class="wrap">
+    <section class="hero">
+      <span class="badge">Canon Ledger</span>
+      <h1>Vertitaa Nexus</h1>
+      <p class="lead">
+        Welcome — Arkleno here. This static archive tracks the living lore of Vertitaa Nexus:
+        divergence ledgers, field dispatches, and clear boundaries between settled canon and
+        experimental snapshots.
+      </p>
+    </section>
+
+    <section class="grid" aria-label="Sections">
+      <article class="card">
+        <span class="badge">New</span>
+        <h2>Cladogenesis</h2>
+        <p>
+          Divergence, speciation, and phase-split ledgers covering Nexusatian, Sylvani, Veridia,
+          and XPelagith lineages.
+        </p>
+        <p><a href="cladogenesis.html">Open Cladogenesis →</a></p>
+      </article>
+
+      <article class="card">
+        <span class="badge ex-situ">Planned</span>
+        <h2 id="dispatches">Rogues Gallery &amp; Adventures</h2>
+        <p>
+          Upcoming dossiers for acoustic saboteurs, schismatic agents, and numbered field arcs
+          anchored in the Nexus.
+        </p>
+      </article>
+
+      <article class="card">
+        <span class="badge">Read-Only</span>
+        <h2 id="archive">Snapshot Hygiene</h2>
+        <p>
+          SingleFile HTML captures (such as <code>Vertitaa.zip</code>) remain preserved offline as
+          point-in-time references while this repo hosts the active static build.
+        </p>
+      </article>
+    </section>
+
+    <footer>
+      Vertitaa Nexus static mirror · Keep <code>SNAP-</code> palette tests explicitly labeled.
+    </footer>
+  </main>
+
+  <script src="script.js" defer></script>
 </body>
 </html>
