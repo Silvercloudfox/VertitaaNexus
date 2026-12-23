@@ -1,4 +1,8 @@
 (() => {
+
+// update copyright year 
+document.getElementById("year").textContent = new Date().getFullYear();
+
   // 1. Highlight the active page link (skip in-page #hash anchors)
   const rawSegment = location.pathname.split("/").pop() || "index.html";
   const current = rawSegment.toLowerCase();
