@@ -326,6 +326,21 @@ footer {
   font-size: 0.88rem;
 }
 
+@media (max-width: 600px) {
+  .table-wrap table {
+    min-width: 0;
+    font-size: 0.82rem;
+  }
+  .table-wrap th,
+  .table-wrap td {
+    padding: 0.6rem 0.45rem;
+  }
+  .table-wrap th {
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .card, header.site-nav nav a { transition: none; }
