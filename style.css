@@ -144,7 +144,7 @@ section > h2::after { content: ""; flex: 1; height: 1px; background: var(--borde
 .card:hover { transform: translateY(-2px); border-color: rgba(45, 212, 191, 0.42); }
 .card h2, .card h3 { margin: 0; font-size: 1.12rem; letter-spacing: -0.01em; }
 .card p { margin: 0; color: var(--muted); font-size: 0.96rem; }
-.card p:last-child { margin-top: auto; }
+.card p:last-child { margin-top: 0; }
 
 /* Specimen & hero plate slots */
 .plate {
