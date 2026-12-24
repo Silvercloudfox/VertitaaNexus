@@ -343,6 +343,10 @@ footer {
     font-size: 0.72rem;
     overflow-wrap: anywhere;
   }
+  .table-wrap td:first-child code {
+    white-space: nowrap;
+  }
+
 
 }
 
