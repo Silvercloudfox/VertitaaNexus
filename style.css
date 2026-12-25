@@ -99,6 +99,7 @@ header.site-nav nav a.active, header.site-nav nav a.active:visited {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
+  min-width: 0;
   padding: 1.75rem;
   margin-bottom: 1.5rem;
   border-radius: 20px;
@@ -108,6 +109,10 @@ header.site-nav nav a.active, header.site-nav nav a.active:visited {
 }
 .hero h1 { margin: 0; font-size: clamp(1.85rem, 4vw, 2.5rem); letter-spacing: -0.02em; line-height: 1.15; }
 .hero .lead { margin: 0; color: var(--muted); max-width: 65ch; font-size: 1.02rem; }
+.hero > .plate {
+  margin: 0;
+  align-self: stretch;
+}
 
 /* Sections & headings */
 section { margin: 2.25rem 0; }
@@ -148,9 +153,11 @@ section > h2::after { content: ""; flex: 1; height: 1px; background: var(--borde
 
 /* Specimen & hero plate slots */
 .plate {
+  margin: 0;
+  min-width: 0;
   width: 100%;
   max-width: 100%;
-  aspect-ratio: 16 / 9;
+  aspect-ratio: 16 / 9; /* Matches 2688x1512 exactly */
   border-radius: 11px;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -287,6 +294,7 @@ footer {
 }
 
 @media (max-width: 600px) {
+  .hero { padding: 1.25rem; }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .table-wrap table { min-width: 0; font-size: 0.82rem; }
   .table-wrap th, .table-wrap td { padding: 0.6rem 0.45rem; }
