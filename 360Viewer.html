@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Unofficial 360° Equirectangular Viewer</title>
+    <!-- Tailwind CSS for responsive, modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js (r128) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Inter Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #09090b;
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            top: 0;
+            left: 0;
+            cursor: grab;
+        }
+        #canvas-container:active {
+            cursor: grabbing;
+        }
+        .glass-panel {
+            background: rgba(18, 18, 23, 0.72);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+        }
+        #drop-overlay {
+            transition: opacity 0.2s ease, visibility 0.2s ease;
+        }
+        .drop-active {
+            opacity: 1 !important;
+            visibility: visible !important;
+        }
+        #toast {
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+        .toast-visible {
+            opacity: 1 !important;
+            transform: translate(-50%, 0) !important;
+            pointer-events: auto !important;
+        }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100">
+
+    <!-- WebGL Canvas Container -->
+    <div id="canvas-container" class="hidden"></div>
+
+    <!-- Empty-State Landing Screen -->
+    <div id="landing-screen" class="fixed inset-0 z-30 flex flex-col items-center justify-center p-4 sm:p-8 bg-zinc-950">
+        <!-- Subtle ambient glow -->
+        <div class="pointer-events-none absolute inset-0 overflow-hidden">
+            <div class="absolute -top-40 left-1/2 -translate-x-1/2 w-[600px] h-[300px] bg-sky-500/10 blur-[120px] rounded-full"></div>
+        </div>
+
+        <div class="relative w-full max-w-xl glass-panel rounded-3xl p-6 sm:p-10 shadow-2xl text-center">
+            <!-- Icon -->
+            <div class="w-14 h-14 mx-auto mb-5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-sky-400">
+                <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418" />
+                </svg>
+            </div>
+
+            <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-white">360° Equirectangular Viewer</h1>
+            <p class="text-sm text-zinc-400 mt-1.5 mb-6">Local, private WebGL viewer running entirely in your browser.</p>
+
+            <!-- Prominent Drag-and-Drop Zone -->
+            <div id="landing-dropzone" class="group border-2 border-dashed border-white/15 hover:border-sky-400/50 bg-white/[0.02] hover:bg-white/[0.04] rounded-2xl p-6 sm:p-8 transition cursor-pointer">
+                <svg class="w-9 h-9 mx-auto text-zinc-400 group-hover:text-sky-400 transition mb-3" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                </svg>
+                <p class="text-sm font-medium text-zinc-200 mb-1">Drag &amp; drop an equirectangular image here</p>
+                <p class="text-xs text-zinc-500 mb-5">Supports JPG, PNG, and WebP (2:1 aspect ratio recommended)</p>
+                <button id="landing-choose-btn" type="button" class="inline-flex items-center justify-center gap-2 bg-white text-zinc-950 hover:bg-zinc-200 active:bg-zinc-300 font-medium text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow transition cursor-pointer">
+                    Choose Equirectangular Image
+                </button>
+            </div>
+
+            <!-- Prominent Unofficial Disclaimer -->
+            <div class="mt-6 rounded-xl bg-amber-500/10 border border-amber-500/20 px-4 py-3 text-left">
+                <p class="text-[11px] sm:text-xs leading-relaxed text-amber-200/90">
+                    Unofficial 360° viewer for equirectangular images created with Google Gemini. This is an independent tool and is not an official product of, nor affiliated with or endorsed by, Google.
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Subtle Top-Left Info Header (Active Viewer Mode) -->
+    <div id="viewer-header" class="hidden fixed top-4 left-4 sm:top-6 sm:left-6 z-10 pointer-events-none max-w-[85vw]">
+        <div class="glass-panel rounded-2xl px-4 py-2.5 shadow-lg">
+            <h2 id="file-title" class="text-xs sm:text-sm font-semibold tracking-tight text-white truncate max-w-[220px] sm:max-w-[300px]">360° Panorama</h2>
+            <p class="text-[11px] text-zinc-400 mt-0.5">Drag to look &bull; Scroll/pinch to zoom &bull; Double-click to reset</p>
+        </div>
+    </div>
+
+    <!-- Non-blocking Warning / Aspect-Ratio Toast -->
+    <div id="toast" class="fixed top-20 sm:top-6 left-1/2 -translate-x-1/2 -translate-y-4 z-40 opacity-0 pointer-events-none w-[92%] max-w-md">
+        <div class="glass-panel border-amber-500/40 rounded-2xl px-4 py-3 shadow-2xl flex items-start gap-3">
+            <svg class="w-5 h-5 text-amber-400 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
+            </svg>
+            <div class="text-xs text-zinc-200 leading-relaxed flex-1" id="toast-message"></div>
+            <button id="toast-close" type="button" class="text-zinc-400 hover:text-white p-0.5 cursor-pointer" aria-label="Dismiss notification">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- Info / Disclaimer Modal (Toggled via HUD button) -->
+    <div id="info-modal" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-zinc-950/60 backdrop-blur-sm">
+        <div class="glass-panel rounded-3xl p-6 max-w-md w-full shadow-2xl">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-base font-semibold text-white">About &amp; Disclaimer</h3>
+                <button id="info-close" type="button" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+            <div class="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3.5 mb-4">
+                <p class="text-xs leading-relaxed text-amber-200/90">
+                    Unofficial 360° viewer for equirectangular images created with Google Gemini. This is an independent tool and is not an official product of, nor affiliated with or endorsed by, Google.
+                </p>
+            </div>
+            <ul class="text-xs text-zinc-300 space-y-2 mb-5">
+                <li>&bull; <strong class="text-white">Privacy:</strong> Images are processed locally in your browser and are never uploaded anywhere.</li>
+                <li>&bull; <strong class="text-white">Format:</strong> Best viewed with 2:1 equirectangular JPG, PNG, or WebP images.</li>
+                <li>&bull; <strong class="text-white">Controls:</strong> Drag to pan/tilt, scroll or pinch to zoom (30°–100° FOV), double-click to reset view.</li>
+            </ul>
+            <button id="info-ok-btn" type="button" class="w-full bg-white/10 hover:bg-white/20 text-white text-xs font-medium py-2.5 rounded-xl transition cursor-pointer">
+                Close
+            </button>
+        </div>
+    </div>
+
+    <!-- Global Drag & Drop Overlay -->
+    <div id="drop-overlay" class="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/85 backdrop-blur-md opacity-0 invisible pointer-events-none">
+        <div class="border-2 border-dashed border-sky-400/60 rounded-3xl p-10 sm:p-14 text-center max-w-md mx-4">
+            <svg class="w-12 h-12 mx-auto text-sky-400 mb-3" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+            </svg>
+            <p class="text-lg font-medium text-white">Drop image to view in 360°</p>
+            <p class="text-xs text-zinc-400 mt-1">JPG, PNG, WebP</p>
+        </div>
+    </div>
+
+    <!-- Loading Indicator -->
+    <div id="loading-overlay" class="fixed inset-0 z-40 flex items-center justify-center bg-zinc-950/70 backdrop-blur-sm transition-opacity duration-200 pointer-events-none opacity-0">
+        <div class="glass-panel rounded-2xl px-6 py-4 flex items-center gap-3 shadow-2xl">
+            <svg class="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <span class="text-sm font-medium text-zinc-100">Rendering panorama...</span>
+        </div>
+    </div>
+
+    <!-- Hidden File Input -->
+    <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp" class="hidden">
+
+    <!-- Minimal Floating HUD Toolbar & Subtle Footer Disclaimer (Active Viewer Mode) -->
+    <div id="viewer-hud" class="hidden fixed bottom-3 sm:bottom-5 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[96vw]">
+        <div class="glass-panel rounded-2xl p-1.5 shadow-2xl flex items-center gap-1 sm:gap-1.5 overflow-x-auto">
+            <!-- Open New Image -->
+            <button id="btn-open" type="button" title="Open New Image" class="flex items-center gap-1.5 px-3 py-2.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-medium text-zinc-200 hover:bg-white/10 active:bg-white/20 transition cursor-pointer whitespace-nowrap">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                </svg>
+                <span class="hidden sm:inline">Open New Image</span>
+            </button>
+
+            <div class="w-px h-5 bg-white/10"></div>
+
+            <!-- Auto-Rotate Toggle -->
+            <button id="btn-autorotate" type="button" title="Toggle Auto-Rotate" class="group flex items-center gap-1.5 px-3 py-2.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-medium text-zinc-200 hover:bg-white/10 active:bg-white/20 transition cursor-pointer whitespace-nowrap">
+                <svg id="icon-autorotate" class="w-4 h-4 text-zinc-300 group-hover:text-white transition" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+                </svg>
+                <span class="hidden sm:inline">Auto-Rotate</span>
+            </button>
+
+            <!-- Reset View -->
+            <button id="btn-reset" type="button" title="Reset View" class="flex items-center gap-1.5 px-3 py-2.5 sm:px-3.5 sm:py-2 rounded-xl text-xs font-medium text-zinc-200 hover:bg-white/10 active:bg-white/20 transition cursor-pointer whitespace-nowrap">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3" />
+                </svg>
+                <span class="hidden sm:inline">Reset</span>
+            </button>
+
+            <div class="w-px h-5 bg-white/10"></div>
+
+            <!-- Fullscreen Toggle -->
+            <button id="btn-fullscreen" type="button" title="Toggle Fullscreen" class="p-2.5 sm:p-2 rounded-xl text-zinc-200 hover:bg-white/10 active:bg-white/20 transition cursor-pointer">
+                <svg id="icon-fs-enter" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 3.75v4.5m0-4.5h4.5m-4.5 0L9 9M3.75 20.25v-4.5m0 4.5h4.5m-4.5 0L9 15M20.25 3.75h-4.5m4.5 0v4.5m0-4.5L15 9m5.25 11.25h-4.5m4.5 0v-4.5m0 4.5L15 15" />
+                </svg>
+                <svg id="icon-fs-exit" class="w-4 h-4 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 9V4.5M9 9H4.5M9 9L3.75 3.75M9 15v4.5M9 15H4.5M9 15l-5.25 5.25M15 9h4.5M15 9V4.5M15 9l5.25-5.25M15 15h4.5M15 15v4.5m0-4.5l5.25 5.25" />
+                </svg>
+            </button>
+
+            <!-- Info / Disclaimer Toggle -->
+            <button id="btn-info" type="button" title="Info & Disclaimer" class="p-2.5 sm:p-2 rounded-xl text-zinc-200 hover:bg-white/10 active:bg-white/20 transition cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
+                </svg>
+            </button>
+        </div>
+
+        <!-- Subtle Footer Disclaimer -->
+        <p class="text-[10px] sm:text-[11px] text-zinc-300/75 text-center px-3 drop-shadow max-w-[92vw]">
+            Unofficial 360° viewer for equirectangular images created with Google Gemini. Not affiliated with or endorsed by Google.
+        </p>
+    </div>
+
+    <script>
+        /**
+         * Unofficial Generic 360° WebGL Equirectangular Panorama Viewer
+         * Local-only Three.js implementation with no hardcoded assets.
+         */
+
+        // Configuration
+        const DEFAULT_LON = 180;
+        const DEFAULT_LAT = 0;
+        const DEFAULT_FOV = 70;
+        const MIN_FOV = 30;
+        const MAX_FOV = 100;
+        const DAMPING_FACTOR = 0.08;
+        const AUTO_ROTATE_SPEED = 0.06;
+
+        // Three.js State
+        let camera, scene, renderer, sphereMesh, currentTexture;
+        let isInitialized = false;
+        let hasImageLoaded = false;
+
+        // Interaction State
+        let isUserInteracting = false;
+        let autoRotate = false;
+        let onPointerDownX = 0, onPointerDownY = 0;
+        let onPointerDownLon = 0, onPointerDownLat = 0;
+
+        let lon = DEFAULT_LON, targetLon = DEFAULT_LON;
+        let lat = DEFAULT_LAT, targetLat = DEFAULT_LAT;
+        let fov = DEFAULT_FOV, targetFov = DEFAULT_FOV;
+
+        // Touch Pinch State
+        let initialPinchDistance = null;
+        let initialPinchFov = DEFAULT_FOV;
+
+        // Toast Timer
+        let toastTimeout = null;
+
+        // DOM References
+        const container = document.getElementById('canvas-container');
+        const landingScreen = document.getElementById('landing-screen');
+        const landingDropzone = document.getElementById('landing-dropzone');
+        const landingChooseBtn = document.getElementById('landing-choose-btn');
+        const viewerHeader = document.getElementById('viewer-header');
+        const viewerHud = document.getElementById('viewer-hud');
+        const fileTitle = document.getElementById('file-title');
+        const dropOverlay = document.getElementById('drop-overlay');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const fileInput = document.getElementById('file-input');
+
+        const toast = document.getElementById('toast');
+        const toastMessage = document.getElementById('toast-message');
+        const toastClose = document.getElementById('toast-close');
+
+        const infoModal = document.getElementById('info-modal');
+        const infoClose = document.getElementById('info-close');
+        const infoOkBtn = document.getElementById('info-ok-btn');
+
+        const btnOpen = document.getElementById('btn-open');
+        const btnAutoRotate = document.getElementById('btn-autorotate');
+        const iconAutoRotate = document.getElementById('icon-autorotate');
+        const btnReset = document.getElementById('btn-reset');
+        const btnFullscreen = document.getElementById('btn-fullscreen');
+        const iconFsEnter = document.getElementById('icon-fs-enter');
+        const iconFsExit = document.getElementById('icon-fs-exit');
+        const btnInfo = document.getElementById('btn-info');
+
+        /**
+         * Initialize Three.js WebGL scene once on demand or page load.
+         */
+        function initThree() {
+            if (isInitialized) return;
+
+            camera = new THREE.PerspectiveCamera(
+                fov,
+                window.innerWidth / window.innerHeight,
+                0.1,
+                1100
+            );
+            camera.target = new THREE.Vector3(0, 0, 0);
+
+            scene = new THREE.Scene();
+
+            // Inverted sphere geometry so texture maps smoothly on the inside
+            const geometry = new THREE.SphereGeometry(500, 64, 40);
+            geometry.scale(-1, 1, 1);
+
+            const material = new THREE.MeshBasicMaterial({ color: 0x09090b });
+            sphereMesh = new THREE.Mesh(geometry, material);
+            scene.add(sphereMesh);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            container.appendChild(renderer.domElement);
+
+            isInitialized = true;
+            animate();
+        }
+
+        /**
+         * Show a gentle, non-blocking toast notification.
+         */
+        function showToast(htmlMessage, duration = 6500) {
+            toastMessage.innerHTML = htmlMessage;
+            toast.classList.add('toast-visible');
+            if (toastTimeout) clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove('toast-visible');
+            }, duration);
+        }
+
+        function hideToast() {
+            toast.classList.remove('toast-visible');
+            if (toastTimeout) clearTimeout(toastTimeout);
+        }
+
+        /**
+         * Show or hide the loading spinner.
+         */
+        function setLoading(isLoading) {
+            loadingOverlay.classList.toggle('opacity-100', isLoading);
+            loadingOverlay.classList.toggle('opacity-0', !isLoading);
+        }
+
+        /**
+         * Switch from the empty-state landing screen into the active 360° viewer.
+         */
+        function enterViewerMode(name) {
+            hasImageLoaded = true;
+            landingScreen.classList.add('hidden');
+            container.classList.remove('hidden');
+            viewerHeader.classList.remove('hidden');
+            viewerHud.classList.remove('hidden');
+            if (name) fileTitle.textContent = name;
+        }
+
+        /**
+         * Properly dispose of any existing texture and apply the new texture.
+         */
+        function applyTexture(texture, fileName) {
+            if (currentTexture) {
+                currentTexture.dispose();
+                currentTexture = null;
+            }
+
+            texture.minFilter = THREE.LinearFilter;
+            texture.magFilter = THREE.LinearFilter;
+            texture.generateMipmaps = false;
+
+            currentTexture = texture;
+            sphereMesh.material.map = texture;
+            sphereMesh.material.color.setHex(0xffffff);
+            sphereMesh.material.needsUpdate = true;
+
+            resetView();
+            enterViewerMode(fileName);
+            setLoading(false);
+
+            // Check aspect ratio for 2:1 equirectangular compliance
+            const img = texture.image;
+            if (img && img.width && img.height) {
+                const ratio = img.width / img.height;
+                if (Math.abs(ratio - 2.0) > 0.12) {
+                    showToast(
+                        `<strong>Aspect ratio note:</strong> This image is ${img.width}&times;${img.height} (${ratio.toFixed(2)}:1). Standard 360° equirectangular panoramas use a 2:1 ratio, so the view may appear stretched.`
+                    );
+                } else {
+                    hideToast();
+                }
+            }
+        }
+
+        /**
+         * Validate and load an equirectangular image from a local File object.
+         */
+        function loadFile(file) {
+            const validTypes = ['image/jpeg', 'image/png', 'image/webp'];
+            if (!file || !validTypes.includes(file.type)) {
+                showToast('<strong>Unsupported file:</strong> Please choose a JPG, PNG, or WebP image.');
+                return;
+            }
+
+            initThree();
+            setLoading(true);
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const loader = new THREE.TextureLoader();
+                loader.load(
+                    e.target.result,
+                    (texture) => applyTexture(texture, file.name),
+                    undefined,
+                    () => {
+                        setLoading(false);
+                        showToast('<strong>Load failed:</strong> Could not decode the selected image.');
+                    }
+                );
+            };
+            reader.onerror = () => {
+                setLoading(false);
+                showToast('<strong>Read error:</strong> Failed to read the selected file.');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        /**
+         * Reset camera orientation and zoom to default.
+         */
+        function resetView() {
+            targetLon = DEFAULT_LON;
+            targetLat = DEFAULT_LAT;
+            targetFov = DEFAULT_FOV;
+        }
+
+        /**
+         * Adjust FOV clamped between MIN_FOV and MAX_FOV.
+         */
+        function adjustFov(delta) {
+            targetFov = THREE.MathUtils.clamp(targetFov + delta, MIN_FOV, MAX_FOV);
+        }
+
+        /**
+         * Toggle auto-rotation.
+         */
+        function toggleAutoRotate() {
+            autoRotate = !autoRotate;
+            btnAutoRotate.classList.toggle('bg-white/20', autoRotate);
+            btnAutoRotate.classList.toggle('text-white', autoRotate);
+            iconAutoRotate.classList.toggle('text-sky-400', autoRotate);
+            iconAutoRotate.classList.toggle('animate-spin', autoRotate);
+            iconAutoRotate.style.animationDuration = autoRotate ? '6s' : '';
+        }
+
+        /**
+         * Toggle fullscreen mode.
+         */
+        function toggleFullscreen() {
+            if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+                const el = document.documentElement;
+                if (el.requestFullscreen) el.requestFullscreen();
+                else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+            } else {
+                if (document.exitFullscreen) document.exitFullscreen();
+                else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+            }
+        }
+
+        function updateFullscreenIcons() {
+            const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+            iconFsEnter.classList.toggle('hidden', isFs);
+            iconFsExit.classList.toggle('hidden', !isFs);
+        }
+
+        function getTouchDistance(touches) {
+            const dx = touches[0].clientX - touches[1].clientX;
+            const dy = touches[0].clientY - touches[1].clientY;
+            return Math.sqrt(dx * dx + dy * dy);
+        }
+
+        /**
+         * Bind UI, pointer, touch, drag-and-drop, and resize events.
+         */
+        function bindEvents() {
+            // Landing screen file picker triggers
+            landingChooseBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                fileInput.click();
+            });
+            landingDropzone.addEventListener('click', () => fileInput.click());
+
+            // HUD file picker trigger
+            btnOpen.addEventListener('click', () => fileInput.click());
+
+            // File input change
+            fileInput.addEventListener('change', (e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                    loadFile(e.target.files[0]);
+                }
+                fileInput.value = '';
+            });
+
+            // HUD buttons
+            btnAutoRotate.addEventListener('click', toggleAutoRotate);
+            btnReset.addEventListener('click', resetView);
+            btnFullscreen.addEventListener('click', toggleFullscreen);
+            btnInfo.addEventListener('click', () => infoModal.classList.remove('hidden'));
+            infoClose.addEventListener('click', () => infoModal.classList.add('hidden'));
+            infoOkBtn.addEventListener('click', () => infoModal.classList.add('hidden'));
+            infoModal.addEventListener('click', (e) => {
+                if (e.target === infoModal) infoModal.classList.add('hidden');
+            });
+
+            toastClose.addEventListener('click', hideToast);
+
+            // Window Resize
+            window.addEventListener('resize', () => {
+                if (!isInitialized) return;
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+
+            // Double-click to reset view
+            container.addEventListener('dblclick', () => {
+                if (hasImageLoaded) resetView();
+            });
+
+            // Mouse Drag
+            container.addEventListener('mousedown', (e) => {
+                if (e.button !== 0) return;
+                isUserInteracting = true;
+                onPointerDownX = e.clientX;
+                onPointerDownY = e.clientY;
+                onPointerDownLon = targetLon;
+                onPointerDownLat = targetLat;
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!isUserInteracting) return;
+                const sensitivity = (targetFov / 70) * 0.16;
+                targetLon = (onPointerDownX - e.clientX) * sensitivity + onPointerDownLon;
+                targetLat = (e.clientY - onPointerDownY) * sensitivity + onPointerDownLat;
+            });
+
+            window.addEventListener('mouseup', () => {
+                isUserInteracting = false;
+            });
+
+            // Mouse Wheel Zoom
+            container.addEventListener('wheel', (e) => {
+                if (!hasImageLoaded) return;
+                e.preventDefault();
+                adjustFov(e.deltaY * 0.04);
+            }, { passive: false });
+
+            // Touch Drag & Pinch-to-Zoom
+            container.addEventListener('touchstart', (e) => {
+                if (e.touches.length === 1) {
+                    isUserInteracting = true;
+                    initialPinchDistance = null;
+                    onPointerDownX = e.touches[0].clientX;
+                    onPointerDownY = e.touches[0].clientY;
+                    onPointerDownLon = targetLon;
+                    onPointerDownLat = targetLat;
+                } else if (e.touches.length === 2) {
+                    isUserInteracting = false;
+                    initialPinchDistance = getTouchDistance(e.touches);
+                    initialPinchFov = targetFov;
+                }
+            }, { passive: false });
+
+            container.addEventListener('touchmove', (e) => {
+                if (!hasImageLoaded) return;
+                e.preventDefault();
+                if (e.touches.length === 1 && isUserInteracting) {
+                    const sensitivity = (targetFov / 70) * 0.22;
+                    targetLon = (onPointerDownX - e.touches[0].clientX) * sensitivity + onPointerDownLon;
+                    targetLat = (e.touches[0].clientY - onPointerDownY) * sensitivity + onPointerDownLat;
+                } else if (e.touches.length === 2 && initialPinchDistance !== null) {
+                    const currentDistance = getTouchDistance(e.touches);
+                    const scale = initialPinchDistance / currentDistance;
+                    targetFov = THREE.MathUtils.clamp(initialPinchFov * scale, MIN_FOV, MAX_FOV);
+                }
+            }, { passive: false });
+
+            container.addEventListener('touchend', () => {
+                isUserInteracting = false;
+                initialPinchDistance = null;
+            });
+
+            // Global Drag-and-Drop anywhere on the window
+            let dragCounter = 0;
+            window.addEventListener('dragenter', (e) => {
+                e.preventDefault();
+                dragCounter++;
+                dropOverlay.classList.add('drop-active');
+            });
+            window.addEventListener('dragover', (e) => {
+                e.preventDefault();
+            });
+            window.addEventListener('dragleave', (e) => {
+                e.preventDefault();
+                dragCounter--;
+                if (dragCounter <= 0) {
+                    dragCounter = 0;
+                    dropOverlay.classList.remove('drop-active');
+                }
+            });
+            window.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dragCounter = 0;
+                dropOverlay.classList.remove('drop-active');
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    loadFile(e.dataTransfer.files[0]);
+                }
+            });
+
+            document.addEventListener('fullscreenchange', updateFullscreenIcons);
+            document.addEventListener('webkitfullscreenchange', updateFullscreenIcons);
+        }
+
+        /**
+         * Main render loop with smooth spherical damping.
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+            if (!hasImageLoaded) return;
+
+            if (autoRotate && !isUserInteracting) {
+                targetLon += AUTO_ROTATE_SPEED;
+            }
+
+            targetLat = Math.max(-85, Math.min(85, targetLat));
+
+            lon += (targetLon - lon) * DAMPING_FACTOR;
+            lat += (targetLat - lat) * DAMPING_FACTOR;
+            fov += (targetFov - fov) * DAMPING_FACTOR;
+
+            if (Math.abs(camera.fov - fov) > 0.01) {
+                camera.fov = fov;
+                camera.updateProjectionMatrix();
+            }
+
+            const phi = THREE.MathUtils.degToRad(90 - lat);
+            const theta = THREE.MathUtils.degToRad(lon);
+
+            camera.target.x = 500 * Math.sin(phi) * Math.cos(theta);
+            camera.target.y = 500 * Math.cos(phi);
+            camera.target.z = 500 * Math.sin(phi) * Math.sin(theta);
+
+            camera.lookAt(camera.target);
+            renderer.render(scene, camera);
+        }
+
+        // Bind events on window load (Three.js initializes cleanly when the first image is loaded)
+        window.onload = bindEvents;
+    </script>
+</body>
+</html>
