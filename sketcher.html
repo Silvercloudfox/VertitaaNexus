@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>Mobile Sketchpad</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    /* Prevent iOS rubber-banding and accidental zooming */
+    html, body {
+      position: fixed;
+      overflow: hidden;
+      width: 100%;
+      height: 100%;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+      background-color: #0f172a;
+    }
+    canvas {
+      touch-action: none;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+    }
+    /* Safe area padding for iPhones with notches */
+    .safe-top {
+      padding-top: max(0.75rem, env(safe-area-inset-top));
+    }
+    .safe-bottom {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+    /* Custom range slider styling */
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #3b82f6;
+      cursor: pointer;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    }
+  </style>
+</head>
+<body class="flex flex-col h-full text-slate-100 font-sans">
+
+  <!-- Top Toolbar -->
+  <header class="safe-top bg-slate-900 border-b border-slate-800 px-4 py-2 flex items-center justify-between z-10 shrink-0">
+    <div class="flex items-center space-x-2">
+      <span class="text-lg font-bold bg-gradient-to-r from-blue-400 to-indigo-400 bg-clip-text text-transparent">SketchPad</span>
+    </div>
+    
+    <div class="flex items-center space-x-2">
+      <!-- Undo -->
+      <button id="undoBtn" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors" title="Undo" disabled>
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+        </svg>
+      </button>
+      <!-- Redo -->
+      <button id="redoBtn" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none transition-colors" title="Redo" disabled>
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 10h-10a8 8 0 00-8 8v2m18-20l-6 6m6-6l-6 6" />
+        </svg>
+      </button>
+      <!-- Clear -->
+      <button id="clearBtn" class="p-2 rounded-lg bg-red-950/40 text-red-400 hover:bg-red-900/60 border border-red-800/50 transition-colors" title="Clear Canvas">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+        </svg>
+      </button>
+      <!-- Download -->
+      <button id="downloadBtn" class="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 font-semibold text-sm flex items-center space-x-1 shadow-lg shadow-blue-500/20 active:scale-95 transition-all" title="Download Image">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+        </svg>
+        <span>Save</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Canvas Container -->
+  <main class="flex-1 relative bg-slate-950 overflow-hidden">
+    <canvas id="canvas" class="absolute inset-0 w-full h-full cursor-crosshair"></canvas>
+    
+    <!-- Floating Brush Size Indicator (Shows temporarily when adjusting size) -->
+    <div id="sizePreview" class="absolute top-4 left-1/2 -translate-x-1/2 bg-slate-900/90 border border-slate-700 px-3 py-1.5 rounded-full pointer-events-none opacity-0 transition-opacity duration-200 flex items-center space-x-2 text-xs font-medium">
+      <span>Size: <span id="sizeVal">10</span>px</span>
+      <div id="sizeDot" class="bg-blue-400 rounded-full" style="width: 10px; height: 10px;"></div>
+    </div>
+  </main>
+
+  <!-- Bottom Control Panel -->
+  <footer class="safe-bottom bg-slate-900 border-t border-slate-800 p-3 flex flex-col gap-3 z-10 shrink-0">
+    <!-- Tool Selector & Brush Properties -->
+    <div class="flex items-center justify-between gap-3">
+      <!-- Mode Toggle: Brush vs Eraser -->
+      <div class="flex bg-slate-800 p-1 rounded-lg">
+        <button id="brushModeBtn" class="flex items-center space-x-1 px-3 py-1.5 rounded-md text-sm font-medium bg-blue-600 text-white transition-all">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+          </svg>
+          <span>Brush</span>
+        </button>
+        <button id="eraserModeBtn" class="flex items-center space-x-1 px-3 py-1.5 rounded-md text-sm font-medium text-slate-400 hover:text-white transition-all">
+          <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+          <span>Eraser</span>
+        </button>
+      </div>
+
+      <!-- Size & Opacity controls -->
+      <div class="flex-1 flex flex-col gap-1 max-w-[180px]">
+        <div class="flex justify-between text-xs text-slate-400">
+          <span>Brush Size</span>
+          <span id="brushSizeLabel">10px</span>
+        </div>
+        <input id="brushSize" type="range" min="1" max="50" value="10" class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-blue-500">
+      </div>
+      
+      <div class="flex flex-col gap-1 max-w-[100px]">
+        <div class="flex justify-between text-xs text-slate-400">
+          <span>Opacity</span>
+          <span id="opacityLabel">100%</span>
+        </div>
+        <input id="brushOpacity" type="range" min="10" max="100" value="100" step="5" class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-blue-500">
+      </div>
+    </div>
+
+    <!-- Quick Palette & Custom Color Picker -->
+    <div class="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+      <!-- Color Picker -->
+      <div class="relative flex items-center justify-center min-w-[36px] h-9 rounded-lg bg-slate-800 border border-slate-700 overflow-hidden active:scale-95 transition-transform">
+        <input id="colorPicker" type="color" value="#3b82f6" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer">
+        <div id="colorPickerIndicator" class="w-6 h-6 rounded-md border border-white/20 shadow-inner" style="background-color: #3b82f6;"></div>
+      </div>
+
+      <!-- Quick Swatches -->
+      <div class="flex items-center gap-2">
+        <button class="swatch w-8 h-8 rounded-full border-2 border-white shadow-md active:scale-90 transition-transform" style="background-color: #000000;" data-color="#000000"></button>
+        <button class="swatch w-8 h-8 rounded-full border-2 border-transparent active:scale-90 transition-transform" style="background-color: #ef4444;" data-color="#ef4444"></button>
+        <button class="swatch w-8 h-8 rounded-full border-2 border-transparent active:scale-90 transition-transform" style="background-color: #f97316;" data-color="#f97316"></button>
+        <button class="swatch w-8 h-8 rounded-full border-2 border-transparent active:scale-90 transition-transform" style="background-color: #eab308;" data-color="#eab308"></button>
+        <button class="swatch w-8 h-8 rounded-full border-2 border-transparent active:scale-90 transition-transform" style="background-color: #22c55e;" data-color="#22c55e"></button>
+        <button class="swatch w-8 h-8 rounded-full border-2 border-transparent active:scale-90 transition-transform" style="background-color: #3b82f6;" data-color="#3b82f6"></button>
+        <button class="swatch w-8 h-8 rounded-full border-2 border-transparent active:scale-90 transition-transform" style="background-color: #a855f7;" data-color="#a855f7"></button>
+        <button class="swatch w-8 h-8 rounded-full border-2 border-slate-700 active:scale-90 transition-transform" style="background-color: #ffffff;" data-color="#ffffff"></button>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    
+    // UI Elements
+    const undoBtn = document.getElementById('undoBtn');
+    const redoBtn = document.getElementById('redoBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const brushModeBtn = document.getElementById('brushModeBtn');
+    const eraserModeBtn = document.getElementById('eraserModeBtn');
+    const brushSize = document.getElementById('brushSize');
+    const brushSizeLabel = document.getElementById('brushSizeLabel');
+    const brushOpacity = document.getElementById('brushOpacity');
+    const opacityLabel = document.getElementById('opacityLabel');
+    const colorPicker = document.getElementById('colorPicker');
+    const colorPickerIndicator = document.getElementById('colorPickerIndicator');
+    const swatches = document.querySelectorAll('.swatch');
+    const sizePreview = document.getElementById('sizePreview');
+    const sizeVal = document.getElementById('sizeVal');
+    const sizeDot = document.getElementById('sizeDot');
+
+    // Drawing State
+    let isDrawing = false;
+    let currentMode = 'brush'; // 'brush' | 'eraser'
+    let currentColor = '#3b82f6';
+    let currentSize = 10;
+    let currentOpacity = 1.0;
+    let lastX = 0;
+    let lastY = 0;
+    let points = [];
+
+    // Undo / Redo History
+    let undoStack = [];
+    let redoStack = [];
+    const MAX_HISTORY = 30;
+
+    // Initialize Canvas with proper High-DPI scaling
+    function initCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      
+      // Save content if already drawn
+      let tempCanvas = null;
+      if (canvas.width > 0 && canvas.height > 0) {
+        tempCanvas = document.createElement('canvas');
+        tempCanvas.width = canvas.width;
+        tempCanvas.height = canvas.height;
+        tempCanvas.getContext('2d').drawImage(canvas, 0, 0);
+      }
+
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (tempCanvas) {
+        ctx.drawImage(tempCanvas, 0, 0, rect.width, rect.height);
+      } else {
+        clearToWhite();
+        saveState(); // initial blank state
+      }
+    }
+
+    function clearToWhite() {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // Save current canvas state to history
+    function saveState() {
+      // If stack is too big, remove oldest
+      if (undoStack.length >= MAX_HISTORY) {
+        undoStack.shift();
+      }
+      undoStack.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      redoStack = []; // clear redo on new action
+      updateHistoryButtons();
+    }
+
+    function updateHistoryButtons() {
+      undoBtn.disabled = undoStack.length <= 1;
+      redoBtn.disabled = redoStack.length === 0;
+    }
+
+    function undo() {
+      if (undoStack.length > 1) {
+        const current = undoStack.pop();
+        redoStack.push(current);
+        const previous = undoStack[undoStack.length - 1];
+        ctx.putImageData(previous, 0, 0);
+        updateHistoryButtons();
+      }
+    }
+
+    function redo() {
+      if (redoStack.length > 0) {
+        const next = redoStack.pop();
+        undoStack.push(next);
+        ctx.putImageData(next, 0, 0);
+        updateHistoryButtons();
+      }
+    }
+
+    // Get input coordinates relative to canvas
+    function getCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: clientX - rect.left,
+        y: clientY - rect.top
+      };
+    }
+
+    // Drawing Logic (Smooth quadratic curve interpolation)
+    function startDrawing(e) {
+      isDrawing = true;
+      const { x, y } = getCoords(e);
+      lastX = x;
+      lastY = y;
+      points = [{ x, y }];
+      
+      ctx.beginPath();
+      ctx.arc(x, y, currentSize / 2, 0, Math.PI * 2);
+      ctx.fillStyle = currentMode === 'eraser' ? '#ffffff' : currentColor;
+      ctx.globalAlpha = currentMode === 'eraser' ? 1.0 : currentOpacity;
+      ctx.fill();
+    }
+
+    function draw(e) {
+      if (!isDrawing) return;
+      e.preventDefault();
+
+      const { x, y } = getCoords(e);
+      points.push({ x, y });
+
+      ctx.lineWidth = currentSize;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = currentMode === 'eraser' ? '#ffffff' : currentColor;
+      ctx.globalAlpha = currentMode === 'eraser' ? 1.0 : currentOpacity;
+
+      if (points.length > 2) {
+        const xc = (points[points.length - 2].x + points[points.length - 1].x) / 2;
+        const yc = (points[points.length - 2].y + points[points.length - 1].y) / 2;
+        
+        ctx.beginPath();
+        ctx.moveTo(points[points.length - 3].x, points[points.length - 3].y);
+        ctx.quadraticCurveTo(points[points.length - 2].x, points[points.length - 2].y, xc, yc);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(lastX, lastY);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+      }
+
+      lastX = x;
+      lastY = y;
+    }
+
+    function stopDrawing() {
+      if (isDrawing) {
+        isDrawing = false;
+        points = [];
+        saveState();
+      }
+    }
+
+    // Event Listeners for Touch & Mouse
+    canvas.addEventListener('touchstart', startDrawing, { passive: false });
+    canvas.addEventListener('touchmove', draw, { passive: false });
+    canvas.addEventListener('touchend', stopDrawing, { passive: false });
+    canvas.addEventListener('touchcancel', stopDrawing, { passive: false });
+
+    canvas.addEventListener('mousedown', startDrawing);
+    canvas.addEventListener('mousemove', draw);
+    canvas.addEventListener('mouseup', stopDrawing);
+    canvas.addEventListener('mouseleave', stopDrawing);
+
+    // Color Management
+    function setColor(color) {
+      currentColor = color;
+      colorPicker.value = color;
+      colorPickerIndicator.style.backgroundColor = color;
+      
+      // Update active border on swatches
+      swatches.forEach(swatch => {
+        if (swatch.dataset.color.toLowerCase() === color.toLowerCase()) {
+          swatch.classList.add('border-white');
+          swatch.classList.remove('border-transparent', 'border-slate-700');
+        } else {
+          swatch.classList.remove('border-white');
+          if (swatch.dataset.color === '#ffffff') {
+            swatch.classList.add('border-slate-700');
+          } else {
+            swatch.classList.add('border-transparent');
+          }
+        }
+      });
+      
+      // Auto switch back to brush if picking color
+      setMode('brush');
+    }
+
+    colorPicker.addEventListener('input', (e) => setColor(e.target.value));
+    swatches.forEach(swatch => {
+      swatch.addEventListener('click', () => setColor(swatch.dataset.color));
+    });
+
+    // Tool Mode Management
+    function setMode(mode) {
+      currentMode = mode;
+      if (mode === 'brush') {
+        brushModeBtn.className = "flex items-center space-x-1 px-3 py-1.5 rounded-md text-sm font-medium bg-blue-600 text-white transition-all";
+        eraserModeBtn.className = "flex items-center space-x-1 px-3 py-1.5 rounded-md text-sm font-medium text-slate-400 hover:text-white transition-all";
+      } else {
+        eraserModeBtn.className = "flex items-center space-x-1 px-3 py-1.5 rounded-md text-sm font-medium bg-blue-600 text-white transition-all";
+        brushModeBtn.className = "flex items-center space-x-1 px-3 py-1.5 rounded-md text-sm font-medium text-slate-400 hover:text-white transition-all";
+      }
+    }
+
+    brushModeBtn.addEventListener('click', () => setMode('brush'));
+    eraserModeBtn.addEventListener('click', () => setMode('eraser'));
+
+    // Size Slider
+    let sizeTimeout;
+    brushSize.addEventListener('input', (e) => {
+      currentSize = parseInt(e.target.value);
+      brushSizeLabel.textContent = `${currentSize}px`;
+      
+      // Show floating size preview
+      sizeVal.textContent = currentSize;
+      sizeDot.style.width = `${currentSize}px`;
+      sizeDot.style.height = `${currentSize}px`;
+      sizeDot.style.backgroundColor = currentMode === 'eraser' ? '#ffffff' : currentColor;
+      sizePreview.classList.remove('opacity-0');
+      
+      clearTimeout(sizeTimeout);
+      sizeTimeout = setTimeout(() => {
+        sizePreview.classList.add('opacity-0');
+      }, 800);
+    });
+
+    // Opacity Slider
+    brushOpacity.addEventListener('input', (e) => {
+      currentOpacity = parseInt(e.target.value) / 100;
+      opacityLabel.textContent = `${e.target.value}%`;
+    });
+
+    // Undo & Redo Actions
+    undoBtn.addEventListener('click', undo);
+    redoBtn.addEventListener('click', redo);
+
+    // Clear Canvas Action
+    clearBtn.addEventListener('click', () => {
+      if (confirm('Are you sure you want to clear your sketch?')) {
+        clearToWhite();
+        saveState();
+      }
+    });
+
+    // Download Image
+    downloadBtn.addEventListener('click', () => {
+      // Create a temporary link
+      const dataURL = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      
+      // Generate a timestamped filename
+      const date = new Date();
+      const timestamp = date.toISOString().slice(0, 10) + '_' + date.toTimeString().slice(0, 8).replace(/:/g, '-');
+      link.download = `sketch_${timestamp}.png`;
+      link.href = dataURL;
+      
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    });
+
+    // Handle orientation / resize safely
+    let resizeTimeout;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimeout);
+      resizeTimeout = setTimeout(() => {
+        initCanvas();
+      }, 200);
+    });
+
+    // Initial setup
+    window.addEventListener('load', () => {
+      initCanvas();
+      setColor('#3b82f6');
+    });
+  </script>
+</body>
+</html>
