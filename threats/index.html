@@ -234,6 +234,64 @@
             </div>
         </div>
 
+        <!-- Bulk CVE Triage (Paste or Upload Cyber Team Report) -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-base font-bold text-white flex items-center gap-2">
+                        <i class="fas fa-list-check text-cyan-400"></i>
+                        Bulk CVE Triage (Paste or Upload List)
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-0.5">
+                        Paste a comma-, space-, semicolon-, or newline-delimited list of CVEs (or upload a <span class="font-mono text-slate-300">.txt</span> / <span class="font-mono text-slate-300">.csv</span> report) to cross-check against CISA KEV and Red Hat's RHEL 8/9 API.
+                    </p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label for="bulk-file-input" class="cursor-pointer px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors inline-flex items-center gap-1.5">
+                        <i class="fas fa-upload"></i> Upload File
+                    </label>
+                    <input id="bulk-file-input" type="file" accept=".txt,.csv,.log,.tsv" class="hidden">
+                    <button id="bulk-clear-btn" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 transition-colors">
+                        Clear
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+                <textarea id="bulk-cve-input" rows="3" placeholder="e.g. CVE-2024-3400, CVE-2023-4966&#10;CVE-2021-44228"
+                          class="flex-1 bg-slate-950 border border-slate-700 text-slate-200 text-sm font-mono p-3 rounded-xl focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 placeholder:text-slate-600"></textarea>
+                <button id="bulk-check-btn" class="px-5 py-3 rounded-xl text-sm font-semibold bg-cyan-600 hover:bg-cyan-500 text-white transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap">
+                    <i class="fas fa-magnifying-glass"></i>
+                    <span>Check CVEs</span>
+                </button>
+            </div>
+
+            <!-- Bulk Results Area -->
+            <div id="bulk-results-wrapper" class="space-y-3" style="display: none;">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-400 border-t border-slate-800 pt-3">
+                    <span id="bulk-summary-text">0 CVEs checked</span>
+                    <button id="bulk-export-csv-btn" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors inline-flex items-center gap-1.5">
+                        <i class="fas fa-download"></i> Export Results CSV
+                    </button>
+                </div>
+                <div class="overflow-x-auto rounded-xl border border-slate-800">
+                    <table class="w-full text-left border-collapse min-w-max">
+                        <thead>
+                            <tr class="bg-slate-800/50 text-slate-400 text-xs border-b border-slate-800">
+                                <th class="p-3 font-semibold">CVE ID</th>
+                                <th class="p-3 font-semibold">In CISA KEV?</th>
+                                <th class="p-3 font-semibold">Red Hat Verdict</th>
+                                <th class="p-3 font-semibold">RHEL 8</th>
+                                <th class="p-3 font-semibold">RHEL 9</th>
+                                <th class="p-3 font-semibold text-right">Server Check</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bulk-results-body" class="divide-y divide-slate-800/60 text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
         <!-- Data Table -->
         <div class="bg-slate-900 border border-slate-800 rounded-xl shadow-lg overflow-x-auto">
             <table class="w-full text-left border-collapse min-w-max">
@@ -909,6 +967,128 @@
 
             $('#close-infogram-btn').on('click', function() {
                 $('#infogram-section').slideUp(200);
+            });
+
+            // --- Bulk CVE Triage Logic ---
+            let lastBulkResults = [];
+
+            function extractCves(rawText) {
+                if (!rawText) return [];
+                const matches = rawText.toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) || [];
+                return [...new Set(matches)];
+            }
+
+            $('#bulk-file-input').on('change', function(e) {
+                const file = e.target.files && e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = function(evt) {
+                    const existing = $('#bulk-cve-input').val().trim();
+                    const content = String(evt.target.result || '');
+                    $('#bulk-cve-input').val(existing ? existing + '\n' + content : content);
+                };
+                reader.readAsText(file);
+                $(this).val(''); // Allow re-uploading same file
+            });
+
+            $('#bulk-clear-btn').on('click', function() {
+                $('#bulk-cve-input').val('');
+                $('#bulk-results-body').empty();
+                $('#bulk-results-wrapper').slideUp(150);
+                lastBulkResults = [];
+            });
+
+            $('#bulk-check-btn').on('click', function() {
+                const cves = extractCves($('#bulk-cve-input').val());
+                const $wrapper = $('#bulk-results-wrapper');
+                const $tbody = $('#bulk-results-body');
+                const $summary = $('#bulk-summary-text');
+
+                if (cves.length === 0) {
+                    $summary.text('No valid CVE IDs found (expected format: CVE-YYYY-NNNN).');
+                    $tbody.empty();
+                    $wrapper.slideDown(150);
+                    return;
+                }
+
+                lastBulkResults = [];
+                $tbody.empty();
+                $summary.html(`<i class="fas fa-spinner fa-spin mr-1"></i> Checking ${cves.length} CVE(s) against CISA KEV &amp; Red Hat API...`);
+                $wrapper.slideDown(150);
+
+                // Build quick lookup map for CISA KEV
+                const kevMap = {};
+                allThreats.forEach(t => { kevMap[t.id.toUpperCase()] = t; });
+
+                let completed = 0;
+
+                cves.forEach(cveId => {
+                    const kevHit = kevMap[cveId];
+                    const kevBadge = kevHit
+                        ? `<span class="px-2 py-0.5 rounded-full text-xs font-semibold border bg-red-500/10 text-red-400 border-red-500/50">Yes (${kevHit.published})</span>`
+                        : `<span class="px-2 py-0.5 rounded-full text-xs border bg-slate-800 text-slate-400 border-slate-700">No</span>`;
+
+                    const componentName = kevHit ? kevHit.component : 'Custom Lookup';
+                    const safeRowId = 'bulk-row-' + cveId;
+
+                    $tbody.append(`
+                        <tr id="${safeRowId}" class="hover:bg-slate-800/30 transition-colors">
+                            <td class="p-3 font-mono font-semibold text-cyan-400 whitespace-nowrap">
+                                <a href="https://access.redhat.com/security/cve/${cveId}" target="_blank" rel="noopener noreferrer" class="hover:underline">${cveId}</a>
+                            </td>
+                            <td class="p-3 whitespace-nowrap">${kevBadge}</td>
+                            <td class="p-3 rh-bulk-verdict whitespace-nowrap"><span class="text-xs text-slate-500"><i class="fas fa-spinner fa-spin mr-1"></i> Checking...</span></td>
+                            <td class="p-3 rh-bulk-r8 text-xs text-slate-400 whitespace-nowrap">—</td>
+                            <td class="p-3 rh-bulk-r9 text-xs text-slate-400 whitespace-nowrap">—</td>
+                            <td class="p-3 text-right whitespace-nowrap">
+                                <button class="verify-server-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-cyan-950/70 hover:bg-cyan-900 text-cyan-300 border border-cyan-800/70 transition-colors inline-flex items-center gap-1"
+                                        data-cve="${cveId}" data-component="${componentName.replace(/"/g, '&quot;')}">
+                                    <i class="fas fa-terminal"></i> Verify
+                                </button>
+                            </td>
+                        </tr>
+                    `);
+
+                    fetchRedHatVerdict(cveId, function(result) {
+                        const $row = $('#' + safeRowId);
+                        $row.find('.rh-bulk-verdict').html(`<span class="px-2 py-0.5 rounded-full text-xs font-medium border ${result.badge}">${result.label}</span>`);
+                        $row.find('.rh-bulk-r8').text(result.rhel8 ? result.rhel8.text : '—');
+                        $row.find('.rh-bulk-r9').text(result.rhel9 ? result.rhel9.text : '—');
+
+                        lastBulkResults.push({
+                            cve: cveId,
+                            inKev: kevHit ? 'Yes' : 'No',
+                            kevDate: kevHit ? kevHit.published : '',
+                            rhVerdict: result.label,
+                            rhel8: result.rhel8 ? result.rhel8.text : '',
+                            rhel9: result.rhel9 ? result.rhel9.text : '',
+                            severity: result.severity || ''
+                        });
+
+                        completed++;
+                        if (completed === cves.length) {
+                            const kevCount = lastBulkResults.filter(r => r.inKev === 'Yes').length;
+                            $summary.text(`Checked ${cves.length} unique CVE(s) • ${kevCount} in CISA KEV • ${cves.length - kevCount} not in KEV`);
+                        }
+                    });
+                });
+            });
+
+            $('#bulk-export-csv-btn').on('click', function() {
+                if (!lastBulkResults.length) return;
+                const headers = ['CVE', 'In CISA KEV', 'KEV Date Added', 'Red Hat Verdict', 'Red Hat Severity', 'RHEL 8', 'RHEL 9'];
+                const escapeCsv = val => `"${String(val || '').replace(/"/g, '""')}"`;
+                const rows = [
+                    headers.join(','),
+                    ...lastBulkResults.map(r => [r.cve, r.inKev, r.kevDate, r.rhVerdict, r.severity, r.rhel8, r.rhel9].map(escapeCsv).join(','))
+                ];
+                const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `cve-triage-${new Date().toISOString().slice(0,10)}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
             });
 
             // Initial Load
