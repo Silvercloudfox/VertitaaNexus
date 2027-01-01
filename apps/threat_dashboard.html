@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Threat Intelligence & RHEL Backport Dashboard</title>
+    
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- jQuery -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    
+    <!-- Chart.js for the Vendor Graph -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        /* Custom scrollbar for a darker, sleeker look */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        
+        /* Hide element utility */
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-200 font-sans min-h-screen p-4 md:p-8 selection:bg-cyan-900 selection:text-cyan-100">
+
+    <div class="max-w-7xl mx-auto space-y-8">
+        
+        <!-- Header -->
+        <header class="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div>
+                <h1 class="text-2xl md:text-3xl font-bold text-white flex items-center gap-3">
+                    <i class="fas fa-shield-halved text-red-500"></i>
+                    Zero-Day &amp; Kernel Threat Matrix
+                </h1>
+                <p class="text-slate-400 mt-1 flex items-center gap-2 text-sm">
+                    <i class="fas fa-circle text-emerald-400 text-[10px] animate-pulse"></i>
+                    CISA KEV + Red Hat Security Data API • Last synced: <span id="last-updated-time">--:--:--</span>
+                </p>
+            </div>
+            <div class="flex items-center gap-3">
+                <button id="toggle-infogram-btn" class="flex items-center gap-2 px-4 py-2 bg-slate-900 hover:bg-slate-800 text-cyan-300 rounded-lg transition-colors border border-cyan-800/60 text-sm font-medium">
+                    <i class="fas fa-circle-info"></i>
+                    <span>How It Works</span>
+                </button>
+                <button id="sync-btn" class="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg transition-colors border border-slate-700">
+                    <i class="fas fa-rotate"></i>
+                    <span>Force Sync</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Infographic: What This Dashboard Does & Doesn't Do -->
+        <section id="infogram-section" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg space-y-6 hidden">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-4">
+                <div>
+                    <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                        <i class="fas fa-diagram-project text-cyan-400"></i>
+                        Scope &amp; Architecture: What This Tool Does vs. Doesn't Do
+                    </h2>
+                    <p class="text-xs text-slate-400 mt-1">
+                        A quick visual guide to how this dashboard handles Red Hat backports and where local server evidence is still required.
+                    </p>
+                </div>
+                <button id="close-infogram-btn" class="text-xs text-slate-400 hover:text-white self-start sm:self-center px-2.5 py-1 rounded-md hover:bg-slate-800 transition-colors">
+                    <i class="fas fa-chevron-up mr-1"></i> Hide
+                </button>
+            </div>
+
+            <!-- Visual Workflow Diagram -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col items-center text-center relative">
+                    <div class="w-10 h-10 rounded-full bg-red-500/10 text-red-400 flex items-center justify-center mb-3 border border-red-500/30">
+                        <i class="fas fa-triangle-exclamation"></i>
+                    </div>
+                    <h3 class="text-sm font-semibold text-white">1. CISA KEV Feed</h3>
+                    <p class="text-xs text-slate-400 mt-1">Pulls actively exploited CVEs via public JSON feed (or falls back to sample data if offline).</p>
+                    <i class="fas fa-arrow-right hidden md:block text-slate-600 absolute -right-3 top-1/2 -translate-y-1/2 z-10 bg-slate-900 rounded-full p-1"></i>
+                </div>
+
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col items-center text-center relative">
+                    <div class="w-10 h-10 rounded-full bg-sky-500/10 text-sky-400 flex items-center justify-center mb-3 border border-sky-500/30">
+                        <i class="fab fa-redhat"></i>
+                    </div>
+                    <h3 class="text-sm font-semibold text-white">2. "Red Hat Says..." API</h3>
+                    <p class="text-xs text-slate-400 mt-1">Checks Red Hat Security Data API for RHEL 8 &amp; 9 advisories (RHSA), backport status, and official statements.</p>
+                    <i class="fas fa-arrow-right hidden md:block text-slate-600 absolute -right-3 top-1/2 -translate-y-1/2 z-10 bg-slate-900 rounded-full p-1"></i>
+                </div>
+
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-col items-center text-center">
+                    <div class="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center mb-3 border border-emerald-500/30">
+                        <i class="fas fa-terminal"></i>
+                    </div>
+                    <h3 class="text-sm font-semibold text-white">3. Server Evidence</h3>
+                    <p class="text-xs text-slate-400 mt-1">Generates copy-paste <span class="font-mono text-emerald-400">rpm</span> &amp; <span class="font-mono text-emerald-400">dnf</span> commands for you to prove patch status directly on your host.</p>
+                </div>
+            </div>
+
+            <!-- Two-Column Comparison: Does vs Doesn't Do -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
+                <!-- DOES -->
+                <div class="bg-emerald-950/20 border border-emerald-800/40 rounded-xl p-4 space-y-3">
+                    <h3 class="text-sm font-bold text-emerald-400 uppercase tracking-wider flex items-center gap-2">
+                        <i class="fas fa-circle-check"></i> What It Does
+                    </h3>
+                    <ul class="space-y-2.5 text-xs text-slate-300">
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-check text-emerald-400 mt-0.5"></i>
+                            <span><strong class="text-white">Tracks CISA KEV:</strong> Syncs the Known Exploited Vulnerabilities catalog with search, date filters, pagination, and a top-vendors chart.</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-check text-emerald-400 mt-0.5"></i>
+                            <span><strong class="text-white">Looks Up Red Hat Verdicts:</strong> Queries <span class="font-mono text-slate-400">access.redhat.com</span> on demand for RHEL 8 &amp; 9, catching backports and <span class="italic">Not Affected</span> statements.</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-check text-emerald-400 mt-0.5"></i>
+                            <span><strong class="text-white">Caches Lookups in Session:</strong> Avoids re-querying the same CVE repeatedly while the browser tab stays open.</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-check text-emerald-400 mt-0.5"></i>
+                            <span><strong class="text-white">Generates Audit Commands:</strong> Builds ready-to-copy <span class="font-mono text-emerald-400">rpm -q --changelog</span>, <span class="font-mono text-emerald-400">rpm -q</span>, and <span class="font-mono text-emerald-400">dnf updateinfo</span> commands.</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- DOESN'T DO -->
+                <div class="bg-red-950/20 border border-red-800/40 rounded-xl p-4 space-y-3">
+                    <h3 class="text-sm font-bold text-red-400 uppercase tracking-wider flex items-center gap-2">
+                        <i class="fas fa-circle-xmark"></i> What It Doesn't Do
+                    </h3>
+                    <ul class="space-y-2.5 text-xs text-slate-300">
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-xmark text-red-400 mt-0.5"></i>
+                            <span><strong class="text-white">No Live Server Scanning:</strong> It runs purely in your browser—it cannot SSH into servers, read installed RPMs, or verify patches automatically.</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-xmark text-red-400 mt-0.5"></i>
+                            <span><strong class="text-white">Not a Full CVE Database:</strong> Only shows CVEs in the CISA KEV catalog, not every unexploited CVE published in NVD.</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-xmark text-red-400 mt-0.5"></i>
+                            <span><strong class="text-white">No Non-RPM / Vendor Apps:</strong> Red Hat's API won't cover third-party binaries like Oracle DB, standalone Tomcat tarballs, or Uniface.</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-xmark text-red-400 mt-0.5"></i>
+                            <span><strong class="text-white">No Persistent History or Alerts:</strong> Everything resets on page refresh—it does not store audit logs or send email notifications.</span>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl shadow-lg flex items-start justify-between">
+                <div>
+                    <p class="text-slate-400 text-sm font-medium mb-1">Tracked Vulnerabilities</p>
+                    <h3 id="kpi-total" class="text-3xl font-bold text-white">0</h3>
+                    <p class="text-xs mt-2 text-blue-400">Recent KEV additions</p>
+                </div>
+                <div class="p-3 rounded-lg bg-blue-500/10 text-blue-400">
+                    <i class="fas fa-server text-xl"></i>
+                </div>
+            </div>
+            
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl shadow-lg flex items-start justify-between">
+                <div>
+                    <p class="text-slate-400 text-sm font-medium mb-1">Kernel/OS Specific</p>
+                    <h3 id="kpi-kernel" class="text-3xl font-bold text-white">0</h3>
+                    <p class="text-xs mt-2 text-orange-400">High priority</p>
+                </div>
+                <div class="p-3 rounded-lg bg-orange-500/10 text-orange-400">
+                    <i class="fas fa-terminal text-xl"></i>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 border border-slate-800 p-5 rounded-xl shadow-lg flex items-start justify-between">
+                <div>
+                    <p class="text-slate-400 text-sm font-medium mb-1">Added in Last 30 Days</p>
+                    <h3 id="kpi-zeroday" class="text-3xl font-bold text-white">0</h3>
+                    <p class="text-xs mt-2 text-red-500">Immediate action required</p>
+                </div>
+                <div class="p-3 rounded-lg bg-red-500/10 text-red-500">
+                    <i class="fas fa-triangle-exclamation text-xl"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content Area -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            <!-- Chart Container -->
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-lg lg:col-span-1">
+                <h3 class="text-sm font-semibold text-slate-300 mb-4 uppercase tracking-wider">Top Vendors Exploited</h3>
+                <div class="relative h-48 w-full">
+                    <canvas id="vendorChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Search and Table Controls -->
+            <div class="lg:col-span-2 flex flex-col justify-end space-y-4">
+                <div class="flex flex-col sm:flex-row gap-4">
+                    <div class="relative flex-1">
+                        <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"></i>
+                        <input type="text" id="search-input" placeholder="Search CVE, Vendor, or Component..." 
+                               class="w-full bg-slate-900 border border-slate-700 text-slate-200 pl-10 pr-4 py-2.5 rounded-lg focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition-all placeholder:text-slate-600">
+                    </div>
+                    <div class="flex bg-slate-900 border border-slate-700 rounded-lg p-1 overflow-x-auto whitespace-nowrap" id="filter-buttons">
+                        <button data-filter="ALL" class="filter-btn active px-4 py-1.5 text-sm font-medium rounded-md transition-colors bg-slate-700 text-white shadow-sm">All</button>
+                        <button data-filter="TODAY" class="filter-btn px-4 py-1.5 text-sm font-medium rounded-md transition-colors text-slate-400 hover:text-slate-200 hover:bg-slate-800">Today</button>
+                        <button data-filter="THIS_WEEK" class="filter-btn px-4 py-1.5 text-sm font-medium rounded-md transition-colors text-slate-400 hover:text-slate-200 hover:bg-slate-800">This Week</button>
+                        <button data-filter="LAST_WEEK" class="filter-btn px-4 py-1.5 text-sm font-medium rounded-md transition-colors text-slate-400 hover:text-slate-200 hover:bg-slate-800">Last Week</button>
+                        <button data-filter="KERNEL" class="filter-btn px-4 py-1.5 text-sm font-medium rounded-md transition-colors text-slate-400 hover:text-slate-200 hover:bg-slate-800">Kernel</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Data Table -->
+        <div class="bg-slate-900 border border-slate-800 rounded-xl shadow-lg overflow-x-auto">
+            <table class="w-full text-left border-collapse min-w-max">
+                <thead>
+                    <tr class="bg-slate-800/50 text-slate-400 text-sm border-b border-slate-800">
+                        <th class="p-4 font-semibold">Vulnerability</th>
+                        <th class="p-4 font-semibold hidden md:table-cell">Component</th>
+                        <th class="p-4 font-semibold">Severity</th>
+                        <th class="p-4 font-semibold">Red Hat Verdict</th>
+                        <th class="p-4 font-semibold text-right">Date Added</th>
+                        <th class="p-4 font-semibold text-right">Server Check</th>
+                    </tr>
+                </thead>
+                <tbody id="table-body" class="divide-y divide-slate-800/60">
+                    <tr>
+                        <td colspan="6" class="p-8 text-center text-slate-500">
+                            <i class="fas fa-spinner fa-spin text-2xl mb-2"></i>
+                            <p>Loading threat data...</p>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination Controls -->
+        <div id="pagination-controls" class="bg-slate-900 border border-slate-800 p-4 rounded-xl shadow-lg flex items-center justify-between text-sm text-slate-400 hidden">
+        </div>
+    </div>
+
+    <!-- Verify on Server / Red Hat Evidence Modal -->
+    <div id="verify-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between p-5 border-b border-slate-800">
+                <div>
+                    <h2 id="modal-cve-title" class="text-xl font-bold text-white flex items-center gap-2">
+                        <i class="fas fa-terminal text-cyan-400"></i>
+                        <span>CVE-YYYY-NNNN</span>
+                    </h2>
+                    <p id="modal-cve-subtitle" class="text-xs text-slate-400 mt-1">Red Hat Backport Status &amp; Server Evidence</p>
+                </div>
+                <button id="close-modal-btn" class="text-slate-400 hover:text-white p-2 rounded-lg hover:bg-slate-800 transition-colors">
+                    <i class="fas fa-xmark text-lg"></i>
+                </button>
+            </div>
+            
+            <div class="p-5 space-y-5">
+                <!-- Red Hat Verdict Details -->
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-sm font-semibold text-slate-200 uppercase tracking-wider flex items-center gap-2">
+                            <i class="fab fa-redhat text-red-500"></i>
+                            Red Hat Security Data
+                        </h3>
+                        <a id="modal-rh-link" href="#" target="_blank" rel="noopener noreferrer" class="text-xs text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1">
+                            Open on access.redhat.com <i class="fas fa-external-link-alt text-[10px]"></i>
+                        </a>
+                    </div>
+                    <div id="modal-rh-body" class="text-sm text-slate-300 space-y-2">
+                        <p class="text-slate-500"><i class="fas fa-spinner fa-spin mr-1"></i> Querying Red Hat Security Data API...</p>
+                    </div>
+                </div>
+
+                <!-- Editable Package Name for Command Generator -->
+                <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+                    <label for="modal-pkg-input" class="text-xs font-semibold text-slate-400 uppercase tracking-wider whitespace-nowrap">
+                        RHEL Package Name:
+                    </label>
+                    <input type="text" id="modal-pkg-input" placeholder="e.g. httpd, kernel, openssl, tomcat" 
+                           class="flex-1 bg-slate-950 border border-slate-700 text-slate-200 text-sm px-3 py-1.5 rounded-lg focus:outline-none focus:border-cyan-500 font-mono">
+                </div>
+
+                <!-- Server Evidence Commands -->
+                <div class="space-y-3">
+                    <h3 class="text-sm font-semibold text-slate-200 uppercase tracking-wider">Verify on Server (Audit Evidence)</h3>
+                    
+                    <!-- Command 1: RPM Changelog -->
+                    <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="text-xs text-slate-400">1. Check RPM changelog for backported CVE patch</span>
+                            <button class="copy-cmd-btn text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1" data-target="cmd-changelog">
+                                <i class="far fa-copy"></i> Copy
+                            </button>
+                        </div>
+                        <code id="cmd-changelog" class="block text-xs font-mono text-emerald-400 break-all"></code>
+                    </div>
+
+                    <!-- Command 2: Exact Installed EVRA -->
+                    <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="text-xs text-slate-400">2. Confirm exact installed package release (EVRA)</span>
+                            <button class="copy-cmd-btn text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1" data-target="cmd-rpmq">
+                                <i class="far fa-copy"></i> Copy
+                            </button>
+                        </div>
+                        <code id="cmd-rpmq" class="block text-xs font-mono text-emerald-400 break-all"></code>
+                    </div>
+
+                    <!-- Command 3: DNF Updateinfo -->
+                    <div class="bg-slate-950 border border-slate-800 rounded-lg p-3">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="text-xs text-slate-400">3. Check installed security errata via dnf</span>
+                            <button class="copy-cmd-btn text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1" data-target="cmd-dnf">
+                                <i class="far fa-copy"></i> Copy
+                            </button>
+                        </div>
+                        <code id="cmd-dnf" class="block text-xs font-mono text-emerald-400 break-all"></code>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        $(document).ready(function() {
+            // State Management
+            let allThreats = [];
+            let currentFilter = 'ALL';
+            let currentSearch = '';
+            let chartInstance = null;
+            let currentPage = 1;
+            const itemsPerPage = 10;
+
+            // Cache for Red Hat Security Data API responses
+            const redHatCache = {};
+            let activeModalCve = null;
+
+            // Chart Colors
+            const CHART_COLORS = ['#ef4444', '#f97316', '#eab308', '#3b82f6', '#8b5cf6'];
+
+            // Fallback Data
+            const fallbackData = [
+                { cveID: "CVE-2026-1011", vulnerabilityName: "Cisco IOS XE Web UI Privilege Escalation", vendorProject: "Cisco", product: "IOS XE", dateAdded: "2026-05-14", shortDescription: "Privilege escalation in Web UI..." },
+                { cveID: "CVE-2026-1012", vulnerabilityName: "Microsoft Exchange Server RCE", vendorProject: "Microsoft", product: "Exchange", dateAdded: "2026-05-14", shortDescription: "Remote code execution..." },
+                { cveID: "CVE-2026-43500", vulnerabilityName: "Linux Kernel 'Copy Fail 2' Memory Corruption", vendorProject: "Linux", product: "Kernel VFS", dateAdded: "2026-05-12", shortDescription: "Memory corruption in Virtual File System allowing root access..." },
+                { cveID: "CVE-2026-43284", vulnerabilityName: "Linux Kernel 'Dirty Frag' Privilege Escalation", vendorProject: "Linux", product: "Kernel IP Stack", dateAdded: "2026-05-10", shortDescription: "Privilege escalation via IP fragmentation reassembly..." },
+                { cveID: "CVE-2026-1013", vulnerabilityName: "VMware ESXi Authentication Bypass", vendorProject: "VMware", product: "ESXi", dateAdded: "2026-05-09", shortDescription: "Authentication bypass..." },
+                { cveID: "CVE-2026-1014", vulnerabilityName: "Fortinet FortiOS Heap-Based Buffer Overflow", vendorProject: "Fortinet", product: "FortiOS", dateAdded: "2026-05-05", shortDescription: "Buffer overflow..." },
+                { cveID: "CVE-2026-1015", vulnerabilityName: "Atlassian Confluence Data Leak", vendorProject: "Atlassian", product: "Confluence", dateAdded: "2026-05-03", shortDescription: "Data leak vulnerability..." },
+                { cveID: "CVE-2026-1016", vulnerabilityName: "F5 BIG-IP Command Injection", vendorProject: "F5", product: "BIG-IP", dateAdded: "2026-05-01", shortDescription: "Command injection..." },
+                { cveID: "CVE-2024-3400", vulnerabilityName: "Palo Alto Networks PAN-OS Command Injection", vendorProject: "Palo Alto Networks", product: "PAN-OS", dateAdded: "2024-04-12", shortDescription: "A command injection vulnerability in the GlobalProtect feature..." },
+                { cveID: "CVE-2023-4966", vulnerabilityName: "Citrix NetScaler Information Disclosure", vendorProject: "Citrix", product: "NetScaler ADC", dateAdded: "2023-10-18", shortDescription: "Information disclosure vulnerability ('Citrix Bleed')..." },
+                { cveID: "CVE-2021-44228", vulnerabilityName: "Apache Log4j2 Remote Code Execution", vendorProject: "Apache", product: "Log4j", dateAdded: "2021-12-10", shortDescription: "Log4Shell vulnerability allowing unauthenticated RCE..." }
+            ];
+
+            function guessPackageName(component) {
+                const c = (component || '').toLowerCase();
+                if (c.includes('kernel') || c.includes('linux')) return 'kernel';
+                if (c.includes('apache') && c.includes('http')) return 'httpd';
+                if (c.includes('tomcat')) return 'tomcat';
+                if (c.includes('log4j')) return 'log4j';
+                if (c.includes('openssl')) return 'openssl';
+                if (c.includes('openssh')) return 'openssh';
+                if (c.includes('java') || c.includes('openjdk')) return 'java-17-openjdk';
+                if (c.includes('glibc')) return 'glibc';
+                return '<package_name>';
+            }
+
+            function fetchThreatData() {
+                const $btnIcon = $('#sync-btn i');
+                const $btnText = $('#sync-btn span');
+                
+                $btnIcon.addClass('fa-spin');
+                $btnText.text('Polling...');
+                $('#sync-btn').prop('disabled', true).addClass('opacity-50 cursor-not-allowed');
+
+                const targetUrl = 'https://api.allorigins.win/raw?url=' + encodeURIComponent('https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json');
+
+                $.ajax({
+                    url: targetUrl,
+                    method: 'GET',
+                    success: function(response) {
+                        try {
+                            const data = typeof response === 'string' ? JSON.parse(response) : response;
+                            if (data && data.vulnerabilities) {
+                                processData(data.vulnerabilities);
+                            } else {
+                                throw new Error("Invalid format");
+                            }
+                        } catch(e) {
+                            console.warn("Parse error, using fallback.", e);
+                            processData(fallbackData);
+                        }
+                    },
+                    error: function() {
+                        console.warn("API blocked or unreachable, using fallback dataset.");
+                        processData(fallbackData);
+                    },
+                    complete: function() {
+                        $btnIcon.removeClass('fa-spin');
+                        $btnText.text('Force Sync');
+                        $('#sync-btn').prop('disabled', false).removeClass('opacity-50 cursor-not-allowed');
+                        $('#last-updated-time').text(new Date().toLocaleTimeString());
+                    }
+                });
+            }
+
+            function fetchRedHatVerdict(cveId, callback) {
+                if (redHatCache[cveId] !== undefined) {
+                    callback(redHatCache[cveId]);
+                    return;
+                }
+
+                const rhApiUrl = `https://access.redhat.com/hydra/rest/securitydata/cve/${cveId}.json`;
+                const proxyUrl = 'https://api.allorigins.win/raw?url=' + encodeURIComponent(rhApiUrl);
+
+                $.ajax({
+                    url: rhApiUrl,
+                    method: 'GET',
+                    dataType: 'json',
+                    timeout: 8000,
+                    success: function(data) {
+                        redHatCache[cveId] = parseRedHatData(data);
+                        callback(redHatCache[cveId]);
+                    },
+                    error: function() {
+                        // Retry via CORS proxy if direct browser request is blocked
+                        $.ajax({
+                            url: proxyUrl,
+                            method: 'GET',
+                            timeout: 8000,
+                            success: function(response) {
+                                try {
+                                    const data = typeof response === 'string' ? JSON.parse(response) : response;
+                                    redHatCache[cveId] = parseRedHatData(data);
+                                } catch(e) {
+                                    redHatCache[cveId] = { status: 'Not Found', label: 'No RHEL Entry', badge: 'bg-slate-800 text-slate-400 border-slate-700', rhel8: null, rhel9: null, statement: null, raw: null };
+                                }
+                                callback(redHatCache[cveId]);
+                            },
+                            error: function() {
+                                redHatCache[cveId] = { status: 'Error', label: 'Check RH Portal', badge: 'bg-slate-800 text-slate-400 border-slate-700', rhel8: null, rhel9: null, statement: null, raw: null };
+                                callback(redHatCache[cveId]);
+                            }
+                        });
+                    }
+                });
+            }
+
+            function parseRedHatData(data) {
+                if (!data || data.message === 'Not Found') {
+                    return { status: 'Not Found', label: 'Not in RHEL DB', badge: 'bg-slate-800 text-slate-400 border-slate-700', rhel8: null, rhel9: null, statement: null, raw: null };
+                }
+
+                const findMatch = (arr, needle) => (arr || []).filter(item =>
+                    (item.product_name || '').toLowerCase().includes(needle)
+                );
+
+                const rel8 = findMatch(data.affected_release, 'enterprise linux 8');
+                const rel9 = findMatch(data.affected_release, 'enterprise linux 9');
+                const st8 = findMatch(data.package_state, 'enterprise linux 8');
+                const st9 = findMatch(data.package_state, 'enterprise linux 9');
+
+                const formatState = (rel, st) => {
+                    if (rel.length > 0) {
+                        return { type: 'Fixed', advisory: rel[0].advisory, pkg: rel[0].package, text: `Patched (${rel[0].advisory})` };
+                    }
+                    if (st.length > 0) {
+                        return { type: st[0].fix_state, advisory: null, pkg: st[0].package_name, text: `${st[0].fix_state} (${st[0].package_name})` };
+                    }
+                    return null;
+                };
+
+                const rhel8 = formatState(rel8, st8);
+                const rhel9 = formatState(rel9, st9);
+
+                let label = 'Review Needed';
+                let badge = 'bg-amber-500/10 text-amber-400 border-amber-500/40';
+
+                if ((rhel8 && rhel8.type === 'Fixed') || (rhel9 && rhel9.type === 'Fixed')) {
+                    label = 'RHSA Available';
+                    badge = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/40';
+                } else if ((rhel8 && rhel8.type === 'Not affected') || (rhel9 && rhel9.type === 'Not affected')) {
+                    label = 'Not Affected';
+                    badge = 'bg-sky-500/10 text-sky-400 border-sky-500/40';
+                } else if (!rhel8 && !rhel9) {
+                    label = 'No RHEL 8/9 Match';
+                    badge = 'bg-slate-800 text-slate-400 border-slate-700';
+                }
+
+                return {
+                    status: 'OK',
+                    label: label,
+                    badge: badge,
+                    rhel8: rhel8,
+                    rhel9: rhel9,
+                    statement: data.statement || null,
+                    severity: data.threat_severity || null,
+                    raw: data
+                };
+            }
+
+            function processData(rawVulnerabilities) {
+                const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+                
+                allThreats = rawVulnerabilities
+                    .sort((a, b) => new Date(b.dateAdded) - new Date(a.dateAdded))
+                    .map(vuln => {
+                        const isKernel = vuln.product.toLowerCase().includes('kernel') || 
+                                         vuln.product.toLowerCase().includes('linux') || 
+                                         vuln.vulnerabilityName.toLowerCase().includes('kernel');
+                        
+                        return {
+                            id: vuln.cveID,
+                            title: vuln.vulnerabilityName,
+                            vendor: vuln.vendorProject,
+                            component: `${vuln.vendorProject} ${vuln.product}`,
+                            published: vuln.dateAdded,
+                            isKernel: isKernel,
+                            isZeroDay: new Date(vuln.dateAdded) >= thirtyDaysAgo
+                        };
+                    });
+                
+                updateDashboard();
+            }
+
+            function getFilteredData() {
+                const now = new Date();
+                const todayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+                return allThreats.filter(item => {
+                    const matchesSearch = item.id.toLowerCase().includes(currentSearch) || 
+                                          item.title.toLowerCase().includes(currentSearch) ||
+                                          item.component.toLowerCase().includes(currentSearch);
+                    
+                    const parts = item.published.split('-');
+                    let itemDay;
+                    if (parts.length === 3) {
+                         itemDay = new Date(parts[0], parts[1] - 1, parts[2]);
+                    } else {
+                         itemDay = new Date(item.published);
+                    }
+                    const diffDays = Math.floor((todayDate - itemDay) / (1000 * 60 * 60 * 24));
+
+                    let matchesFilter = false;
+                    if (currentFilter === 'ALL') matchesFilter = true;
+                    else if (currentFilter === 'KERNEL') matchesFilter = item.isKernel;
+                    else if (currentFilter === 'TODAY') matchesFilter = diffDays === 0;
+                    else if (currentFilter === 'THIS_WEEK') matchesFilter = diffDays >= 0 && diffDays <= 7;
+                    else if (currentFilter === 'LAST_WEEK') matchesFilter = diffDays > 7 && diffDays <= 14;
+                    else if (currentFilter === 'ZERODAY') matchesFilter = item.isZeroDay;
+
+                    return matchesSearch && matchesFilter;
+                });
+            }
+
+            function updateDashboard() {
+                const filtered = getFilteredData();
+                renderKPIs(allThreats);
+                renderTable(filtered);
+                renderPagination(filtered);
+                renderChart(filtered);
+            }
+
+            function renderKPIs(data) {
+                $('#kpi-total').text(data.length);
+                $('#kpi-kernel').text(data.filter(d => d.isKernel).length);
+                $('#kpi-zeroday').text(data.filter(d => d.isZeroDay).length);
+            }
+
+            function renderTable(data) {
+                const $tbody = $('#table-body');
+                $tbody.empty();
+
+                if (data.length === 0) {
+                    $tbody.append(`
+                        <tr>
+                            <td colspan="6" class="p-8 text-center text-slate-500">
+                                <i class="fas fa-filter text-3xl mb-3 opacity-30"></i><br>
+                                No vulnerabilities match your current filters.
+                            </td>
+                        </tr>
+                    `);
+                    return;
+                }
+
+                const startIndex = (currentPage - 1) * itemsPerPage;
+                const paginatedData = data.slice(startIndex, startIndex + itemsPerPage);
+
+                paginatedData.forEach(item => {
+                    const badgeClass = "bg-red-500/10 text-red-400 border-red-500/50";
+                    const cachedRh = redHatCache[item.id];
+                    const rhCellHtml = cachedRh
+                        ? `<span class="px-2.5 py-1 rounded-full text-xs font-medium border ${cachedRh.badge} inline-flex items-center gap-1.5 whitespace-nowrap">${cachedRh.label}</span>`
+                        : `<button class="check-rh-btn text-xs px-2.5 py-1 rounded-md border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors inline-flex items-center gap-1.5" data-cve="${item.id}">
+                               <i class="fab fa-redhat text-red-500"></i> Check
+                           </button>`;
+                    
+                    const row = `
+                        <tr class="hover:bg-slate-800/30 transition-colors group">
+                            <td class="p-4 align-top">
+                                <a href="https://nvd.nist.gov/vuln/detail/${item.id}" target="_blank" rel="noopener noreferrer" class="font-bold text-cyan-400 hover:text-cyan-300 transition-colors inline-flex items-center gap-1.5 border-b border-transparent hover:border-cyan-400 pb-0.5 mb-1">
+                                    ${item.id}
+                                    <i class="fas fa-external-link-alt text-[10px] opacity-70"></i>
+                                </a>
+                                <div class="text-sm text-slate-400 max-w-md break-words">${item.title}</div>
+                            </td>
+                            <td class="p-4 align-top hidden md:table-cell text-slate-300 text-sm">
+                                ${item.component}
+                            </td>
+                            <td class="p-4 align-top">
+                                <span class="px-2.5 py-1 rounded-full text-xs font-semibold border ${badgeClass} flex items-center gap-1.5 w-max">
+                                    <i class="fas fa-triangle-exclamation text-[10px]"></i>
+                                    CISA KEV
+                                </span>
+                            </td>
+                            <td class="p-4 align-top rh-verdict-cell" data-cve="${item.id}">
+                                ${rhCellHtml}
+                            </td>
+                            <td class="p-4 align-top text-right text-slate-400 text-sm whitespace-nowrap">
+                                ${item.published}
+                            </td>
+                            <td class="p-4 align-top text-right whitespace-nowrap">
+                                <button class="verify-server-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-950/70 hover:bg-cyan-900 text-cyan-300 border border-cyan-800/70 transition-colors inline-flex items-center gap-1.5"
+                                        data-cve="${item.id}" data-component="${item.component.replace(/"/g, '&quot;')}">
+                                    <i class="fas fa-terminal"></i>
+                                    Verify
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                    $tbody.append(row);
+                });
+            }
+
+            function updateModalCommands(cveId, pkg) {
+                const safePkg = (pkg || '').trim() || '<package_name>';
+                $('#cmd-changelog').text(`rpm -q --changelog ${safePkg} | grep -i ${cveId}`);
+                $('#cmd-rpmq').text(`rpm -q ${safePkg}`);
+                $('#cmd-dnf').text(`dnf updateinfo list --installed --cve ${cveId}`);
+            }
+
+            function openVerifyModal(cveId, component) {
+                activeModalCve = cveId;
+                const guessedPkg = guessPackageName(component);
+
+                $('#modal-cve-title span').text(cveId);
+                $('#modal-cve-subtitle').text(`${component} • Red Hat Backport Status & Server Evidence`);
+                $('#modal-rh-link').attr('href', `https://access.redhat.com/security/cve/${cveId}`);
+                $('#modal-pkg-input').val(guessedPkg === '<package_name>' ? '' : guessedPkg);
+                updateModalCommands(cveId, guessedPkg);
+
+                $('#modal-rh-body').html('<p class="text-slate-500"><i class="fas fa-spinner fa-spin mr-1"></i> Querying Red Hat Security Data API...</p>');
+                $('#verify-modal').removeClass('hidden').addClass('flex');
+
+                fetchRedHatVerdict(cveId, function(result) {
+                    // Update inline table cell too
+                    $(`.rh-verdict-cell[data-cve="${cveId}"]`).html(
+                        `<span class="px-2.5 py-1 rounded-full text-xs font-medium border ${result.badge} inline-flex items-center gap-1.5 whitespace-nowrap">${result.label}</span>`
+                    );
+
+                    if (activeModalCve !== cveId) return;
+
+                    let html = `<div class="flex flex-wrap items-center gap-2 mb-2">
+                        <span class="px-2.5 py-1 rounded-full text-xs font-semibold border ${result.badge}">${result.label}</span>
+                        ${result.severity ? `<span class="text-xs text-slate-400">Red Hat Severity: <strong class="text-slate-200">${result.severity}</strong></span>` : ''}
+                    </div>`;
+
+                    if (result.rhel8) {
+                        html += `<div class="text-xs bg-slate-900 border border-slate-800 rounded-lg p-2.5"><strong class="text-slate-200">RHEL 8:</strong> ${result.rhel8.text}${result.rhel8.pkg ? ` <span class="font-mono text-slate-400 block mt-1">Fixed/Target: ${result.rhel8.pkg}</span>` : ''}</div>`;
+                    } else {
+                        html += `<div class="text-xs text-slate-500"><strong>RHEL 8:</strong> No specific entry listed.</div>`;
+                    }
+
+                    if (result.rhel9) {
+                        html += `<div class="text-xs bg-slate-900 border border-slate-800 rounded-lg p-2.5"><strong class="text-slate-200">RHEL 9:</strong> ${result.rhel9.text}${result.rhel9.pkg ? ` <span class="font-mono text-slate-400 block mt-1">Fixed/Target: ${result.rhel9.pkg}</span>` : ''}</div>`;
+                    } else {
+                        html += `<div class="text-xs text-slate-500"><strong>RHEL 9:</strong> No specific entry listed.</div>`;
+                    }
+
+                    if (result.statement) {
+                        html += `<div class="text-xs text-slate-400 border-t border-slate-800 pt-2 mt-2"><strong class="text-slate-300">Red Hat Statement:</strong> ${result.statement}</div>`;
+                    }
+
+                    if (result.status === 'Error') {
+                        html += `<p class="text-xs text-amber-400 mt-1">Browser request was blocked (CORS/offline). Use the link above to view directly on Red Hat's portal.</p>`;
+                    }
+
+                    $('#modal-rh-body').html(html);
+                });
+            }
+
+            function renderPagination(data) {
+                const totalPages = Math.ceil(data.length / itemsPerPage);
+                const $controls = $('#pagination-controls');
+                
+                if (totalPages <= 1) {
+                    $controls.addClass('hidden').removeClass('flex');
+                    return;
+                }
+
+                const startIndex = (currentPage - 1) * itemsPerPage + 1;
+                const endIndex = Math.min(currentPage * itemsPerPage, data.length);
+
+                let html = `
+                    <div>
+                        Showing <span class="font-medium text-slate-200">${startIndex}</span> to <span class="font-medium text-slate-200">${endIndex}</span> of <span class="font-medium text-slate-200">${data.length}</span> threats
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button class="page-btn prev-btn px-3 py-1.5 rounded bg-slate-800 border border-slate-700 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors" ${currentPage === 1 ? 'disabled' : ''}>
+                            <i class="fas fa-chevron-left"></i>
+                        </button>
+                        <span class="px-3 py-1.5 text-slate-300 font-medium">Page ${currentPage} of ${totalPages}</span>
+                        <button class="page-btn next-btn px-3 py-1.5 rounded bg-slate-800 border border-slate-700 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors" ${currentPage === totalPages ? 'disabled' : ''}>
+                            <i class="fas fa-chevron-right"></i>
+                        </button>
+                    </div>
+                `;
+                
+                $controls.html(html).removeClass('hidden').addClass('flex');
+            }
+
+            function renderChart(data) {
+                const vendorCounts = {};
+                data.forEach(item => {
+                    const v = item.vendor.split(' ')[0] || 'Unknown';
+                    vendorCounts[v] = (vendorCounts[v] || 0) + 1;
+                });
+
+                const sortedVendors = Object.entries(vendorCounts)
+                    .sort((a, b) => b[1] - a[1])
+                    .slice(0, 5);
+
+                const labels = sortedVendors.map(v => v[0]);
+                const counts = sortedVendors.map(v => v[1]);
+
+                const ctx = document.getElementById('vendorChart').getContext('2d');
+                if (chartInstance) chartInstance.destroy();
+
+                Chart.defaults.color = '#94a3b8';
+                Chart.defaults.font.family = 'Inter, ui-sans-serif, system-ui';
+
+                chartInstance = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Vulnerabilities',
+                            data: counts,
+                            backgroundColor: CHART_COLORS,
+                            borderRadius: 4,
+                            borderSkipped: false
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                backgroundColor: '#0f172a',
+                                titleColor: '#f8fafc',
+                                bodyColor: '#cbd5e1',
+                                borderColor: '#334155',
+                                borderWidth: 1
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                ticks: { precision: 0 },
+                                grid: { color: '#334155', drawBorder: false }
+                            },
+                            x: {
+                                grid: { display: false, drawBorder: false }
+                            }
+                        }
+                    }
+                });
+            }
+
+            // Events
+            $('#search-input').on('keyup', function() {
+                currentSearch = $(this).val().toLowerCase();
+                currentPage = 1;
+                updateDashboard();
+            });
+
+            $('.filter-btn').on('click', function() {
+                $('.filter-btn').removeClass('bg-slate-700 text-white shadow-sm').addClass('text-slate-400 hover:text-slate-200 hover:bg-slate-800');
+                $(this).removeClass('text-slate-400 hover:text-slate-200 hover:bg-slate-800').addClass('bg-slate-700 text-white shadow-sm');
+                currentFilter = $(this).data('filter');
+                currentPage = 1;
+                updateDashboard();
+            });
+
+            $(document).on('click', '.check-rh-btn', function() {
+                const cveId = $(this).data('cve');
+                const $cell = $(this).closest('.rh-verdict-cell');
+                $cell.html('<span class="text-xs text-slate-400"><i class="fas fa-spinner fa-spin mr-1"></i> Checking...</span>');
+                fetchRedHatVerdict(cveId, function(result) {
+                    $cell.html(`<span class="px-2.5 py-1 rounded-full text-xs font-medium border ${result.badge} inline-flex items-center gap-1.5 whitespace-nowrap">${result.label}</span>`);
+                });
+            });
+
+            $(document).on('click', '.verify-server-btn', function() {
+                openVerifyModal($(this).data('cve'), $(this).data('component'));
+            });
+
+            $('#modal-pkg-input').on('input', function() {
+                if (activeModalCve) updateModalCommands(activeModalCve, $(this).val());
+            });
+
+            $(document).on('click', '.copy-cmd-btn', function() {
+                const targetId = $(this).data('target');
+                const text = $('#' + targetId).text();
+                const $btn = $(this);
+                navigator.clipboard.writeText(text).then(() => {
+                    const originalHtml = $btn.html();
+                    $btn.html('<i class="fas fa-check text-emerald-400"></i> Copied');
+                    setTimeout(() => $btn.html(originalHtml), 1500);
+                });
+            });
+
+            $('#close-modal-btn').on('click', function() {
+                $('#verify-modal').addClass('hidden').removeClass('flex');
+                activeModalCve = null;
+            });
+
+            $('#verify-modal').on('click', function(e) {
+                if (e.target === this) {
+                    $('#verify-modal').addClass('hidden').removeClass('flex');
+                    activeModalCve = null;
+                }
+            });
+
+            $(document).on('click', '.prev-btn', function() {
+                if (currentPage > 1) {
+                    currentPage--;
+                    updateDashboard();
+                }
+            });
+
+            $(document).on('click', '.next-btn', function() {
+                const filteredCount = getFilteredData().length;
+                if (currentPage < Math.ceil(filteredCount / itemsPerPage)) {
+                    currentPage++;
+                    updateDashboard();
+                }
+            });
+
+            $('#sync-btn').on('click', fetchThreatData);
+
+            // Infographic toggle
+            $('#toggle-infogram-btn').on('click', function() {
+                $('#infogram-section').slideToggle(200);
+            });
+
+            $('#close-infogram-btn').on('click', function() {
+                $('#infogram-section').slideUp(200);
+            });
+
+            // Initial Load
+            fetchThreatData();
+        });
+    </script>
+</body>
+</html>
