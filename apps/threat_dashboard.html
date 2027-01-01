@@ -40,8 +40,8 @@
                     Zero-Day &amp; Kernel Threat Matrix
                 </h1>
                 <p class="text-slate-400 mt-1 flex items-center gap-2 text-sm">
-                    <i class="fas fa-circle text-emerald-400 text-[10px] animate-pulse"></i>
-                    CISA KEV + Red Hat Security Data API • Last synced: <span id="last-updated-time">--:--:--</span>
+                    <i id="sync-status-dot" class="fas fa-circle text-emerald-400 text-[10px] animate-pulse"></i>
+                    <span id="sync-status-label">CISA KEV + Red Hat Security Data API</span> • Last synced: <span id="last-updated-time">--:--:--</span>
                 </p>
             </div>
             <div class="flex items-center gap-3">
@@ -57,7 +57,7 @@
         </header>
 
         <!-- Infographic: What This Dashboard Does & Doesn't Do -->
-        <section id="infogram-section" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg space-y-6 hidden">
+        <section id="infogram-section" class="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-lg space-y-6" style="display: none;">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-4">
                 <div>
                     <h2 class="text-lg font-bold text-white flex items-center gap-2">
@@ -155,6 +155,15 @@
                 </div>
             </div>
         </section>
+
+        <!-- Offline / Fallback Warning Banner -->
+        <div id="offline-banner" class="bg-amber-950/40 border border-amber-500/50 rounded-xl p-4 flex items-start sm:items-center gap-3 text-amber-200 shadow-lg" style="display: none;">
+            <i class="fas fa-triangle-exclamation text-amber-400 text-lg mt-0.5 sm:mt-0 shrink-0"></i>
+            <div class="text-sm flex-1">
+                <strong class="text-amber-300">Offline / Sample Data Mode:</strong>
+                Unable to reach the live CISA KEV feed (network offline or CORS proxy blocked). Displaying the built-in 11-item sample dataset instead.
+            </div>
+        </div>
 
         <!-- KPI Cards -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -379,6 +388,22 @@
                 return '<package_name>';
             }
 
+            function setSyncStatus(isLive) {
+                const $dot = $('#sync-status-dot');
+                const $label = $('#sync-status-label');
+                const $banner = $('#offline-banner');
+
+                if (isLive) {
+                    $dot.removeClass('text-amber-400').addClass('text-emerald-400 animate-pulse');
+                    $label.text('Live • CISA KEV + Red Hat Security Data API').removeClass('text-amber-400 font-semibold');
+                    $banner.slideUp(150);
+                } else {
+                    $dot.removeClass('text-emerald-400 animate-pulse').addClass('text-amber-400');
+                    $label.text('Offline / Sample Data (Live feed unreachable)').addClass('text-amber-400 font-semibold');
+                    $banner.slideDown(150);
+                }
+            }
+
             function fetchThreatData() {
                 const $btnIcon = $('#sync-btn i');
                 const $btnText = $('#sync-btn span');
@@ -396,17 +421,20 @@
                         try {
                             const data = typeof response === 'string' ? JSON.parse(response) : response;
                             if (data && data.vulnerabilities) {
+                                setSyncStatus(true);
                                 processData(data.vulnerabilities);
                             } else {
                                 throw new Error("Invalid format");
                             }
                         } catch(e) {
                             console.warn("Parse error, using fallback.", e);
+                            setSyncStatus(false);
                             processData(fallbackData);
                         }
                     },
                     error: function() {
                         console.warn("API blocked or unreachable, using fallback dataset.");
+                        setSyncStatus(false);
                         processData(fallbackData);
                     },
                     complete: function() {
